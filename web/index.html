@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MIDI Grand Staff</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header>
+      <h1>MIDI Grand Staff</h1>
+      <div class="controls">
+        <label for="midiIn">MIDI Input:</label>
+        <select id="midiIn"></select>
+        <span id="status" class="status">Initializing…</span>
+      </div>
+    </header>
+
+    <main>
+      <div id="staff-container"></div>
+      <div class="help">
+        <p>
+          Connect a MIDI keyboard and press notes. They will appear on the grand
+          staff. If you don’t see your device, grant MIDI permission and select it
+          from the dropdown.
+        </p>
+      </div>
+    </main>
+
+    <script src="main.js"></script>
+  </body>
+  </html>
