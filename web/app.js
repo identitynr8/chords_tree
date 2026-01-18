@@ -2,10 +2,9 @@ import { MidiDataLogger } from "./data_logger.js";
 import { drawHistogram } from "./histogram.js";
 
 const logger = new MidiDataLogger();
-const canvas = document.getElementById("histogram-canvas");
+const plotElement = document.getElementById("histogram-plot");
 const logElement = document.getElementById("log");
 
-// No initial logger.add() or drawHistogram() here to wait for actual data
 
 // Enable WebMidi.js and trigger the onEnabled() function when ready.
 WebMidi
@@ -23,20 +22,13 @@ function onEnabled() {
   }
 
   const mySynth = WebMidi.inputs[0];
-  // const mySynth = WebMidi.getInputByName("TYPE NAME HERE!")
 
   mySynth.channels[1].addListener("noteon", e => {
-    logElement.innerHTML += `${e.note.identifier} (velocity: ${e.rawVelocity}) <br>`;
     logger.noteOn(e.note.identifier);
-
-    console.log(e);
   });
 
   mySynth.channels[1].addListener("noteoff", e => {
     logger.noteOff(e.note.identifier);
-    console.log("Logged noteoff:", logger.getAll());
-    drawHistogram(canvas, logger.getAll());
-    logElement.innerHTML += `${e.note.identifier} <br>`;
-    console.log(e);
+    drawHistogram(plotElement, logger.getAll());
   });
 }
