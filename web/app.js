@@ -5,6 +5,7 @@ const logger = new MidiDataLogger();
 const plotElement = document.getElementById("histogram-plot");
 const statusBadge = document.getElementById("connection-status");
 const deviceList = document.getElementById("device-list");
+const webMidiInputIx = null;
 
 
 // Enable WebMidi.js and trigger the onEnabled() function when ready.
@@ -24,7 +25,8 @@ function onEnabled() {
     statusBadge.className = "status-badge status-connected";
     deviceList.innerHTML = "<strong>Active Devices:</strong><ul>";
     WebMidi.inputs.forEach((device, index) => {
-      deviceList.innerHTML += `<li>${index}: ${device.name}</li>`;
+      console.log(device);
+      deviceList.innerHTML += `<li>${index}: ${device.manufacturer} ${device.name}</li>`;
     });
     deviceList.innerHTML += "</ul>";
   }
