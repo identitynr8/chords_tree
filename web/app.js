@@ -1,3 +1,12 @@
+import { MidiDataLogger } from "./data_logger.js";
+import { drawHistogram } from "./histogram.js";
+
+const logger = new MidiDataLogger();
+const canvas = document.getElementById("histogram-canvas");
+const logElement = document.getElementById("log");
+
+// No initial logger.add() or drawHistogram() here to wait for actual data
+
 // Enable WebMidi.js and trigger the onEnabled() function when ready.
 WebMidi
   .enable()
@@ -6,10 +15,10 @@ WebMidi
 
 function onEnabled() {
   if (WebMidi.inputs.length < 1) {
-    document.body.innerHTML += "No device detected.";
+    logElement.innerHTML += "No device detected.";
   } else {
     WebMidi.inputs.forEach((device, index) => {
-      document.body.innerHTML += `${index}: ${device.name} <br>`;
+      logElement.innerHTML += `${index}: ${device.name} <br>`;
     });
   }
 
@@ -17,12 +26,17 @@ function onEnabled() {
   // const mySynth = WebMidi.getInputByName("TYPE NAME HERE!")
 
   mySynth.channels[1].addListener("noteon", e => {
-    document.body.innerHTML += `${e.note.identifier} <br>`;
+    logElement.innerHTML += `${e.note.identifier} (velocity: ${e.rawVelocity}) <br>`;
+    logger.noteOn(e.note.identifier);
+
     console.log(e);
   });
 
   mySynth.channels[1].addListener("noteoff", e => {
-    document.body.innerHTML += `${e.note.identifier} <br>`;
+    logger.noteOff(e.note.identifier);
+    console.log("Logged noteoff:", logger.getAll());
+    drawHistogram(canvas, logger.getAll());
+    logElement.innerHTML += `${e.note.identifier} <br>`;
     console.log(e);
   });
 }
