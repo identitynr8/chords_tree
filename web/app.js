@@ -3,26 +3,34 @@ import { drawHistogram } from "./histogram.js";
 
 const logger = new MidiDataLogger();
 const plotElement = document.getElementById("histogram-plot");
-const logElement = document.getElementById("log");
+const statusBadge = document.getElementById("connection-status");
+const deviceList = document.getElementById("device-list");
 
 
 // Enable WebMidi.js and trigger the onEnabled() function when ready.
 WebMidi
   .enable()
   .then(onEnabled)
-  .catch(err => alert(err));
+  .catch(err => {
+    alert(err);
+    statusBadge.innerText = "Error";
+  });
 
 function onEnabled() {
   if (WebMidi.inputs.length < 1) {
-    logElement.innerHTML += "No device detected.";
+    deviceList.innerHTML = "No device detected.";
   } else {
+    statusBadge.innerText = "Connected";
+    statusBadge.className = "status-badge status-connected";
+    deviceList.innerHTML = "<strong>Active Devices:</strong><ul>";
     WebMidi.inputs.forEach((device, index) => {
-      logElement.innerHTML += `${index}: ${device.name} <br>`;
+      deviceList.innerHTML += `<li>${index}: ${device.name}</li>`;
     });
+    deviceList.innerHTML += "</ul>";
   }
 
   const mySynth = WebMidi.inputs[0];
-
+  if (!mySynth) return;
   mySynth.channels[1].addListener("noteon", e => {
     logger.noteOn(e.note.identifier);
   });

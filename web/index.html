@@ -1,22 +1,71 @@
 <!DOCTYPE html>
-
 <html lang="en">
-  <head>
-
+<head>
     <meta charset="UTF-8">
-    <title>Note durations viewer</title>
-
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MIDI Note Durations</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <style>
+        :root {
+            --pico-font-size: 14px;
+        }
+        body {
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        #histogram-container {
+            height: 400px;
+            margin-bottom: 2rem;
+            background: var(--pico-card-background-color);
+            border-radius: var(--pico-border-radius);
+            padding: 1rem;
+            box-shadow: var(--pico-card-box-shadow);
+        }
+        #log-container {
+            height: 200px;
+            overflow-y: auto;
+            background: var(--pico-code-background-color);
+            padding: 1rem;
+            border-radius: var(--pico-border-radius);
+            font-family: var(--pico-font-family-monospace);
+            font-size: 0.85rem;
+        }
+        .status-badge {
+            display: inline-block;
+            padding: 0.2rem 0.5rem;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            margin-bottom: 1rem;
+        }
+        .status-connected { background: #2e7d32; color: white; }
+        .status-disconnected { background: #c62828; color: white; }
+    </style>
     <script src="https://cdn.jsdelivr.net/npm/webmidi@latest/dist/iife/webmidi.iife.js"></script>
     <script src="https://cdn.plot.ly/plotly-3.3.1.min.js" charset="utf-8"></script>
-
     <script type="module" src="./app.js"></script>
+</head>
+<body>
+    <header>
+        <hgroup>
+            <h1>Note Durations</h1>
+            <p>Real-time visualization of note lengths from your MIDI controller</p>
+        </hgroup>
+    </header>
 
-  </head>
-  <body>
-    <h1>Note durations viewer</h1>
-    <div id="histogram-container" style="width: 100%; height: 300px; margin-top: 20px;">
-      <div id="histogram-plot" style="width: 100%; height: 100%;"></div>
-    </div>
-    <div id="log"></div>
-  </body>
+    <main>
+        <div id="status-area">
+            <span id="connection-status" class="status-badge status-disconnected">Disconnected</span>
+            <div id="device-list">Scanning for devices...</div>
+        </div>
+
+        <article id="histogram-container">
+            <div id="histogram-plot" style="width: 100%; height: 100%;"></div>
+        </article>
+    </main>
+
+    <footer>
+        <small>Powered by WebMidi.js and Plotly.js</small>
+    </footer>
+</body>
 </html>
