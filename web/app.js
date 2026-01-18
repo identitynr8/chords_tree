@@ -6,8 +6,12 @@ const plotElement = document.getElementById("histogram-plot");
 const statusBadge = document.getElementById("connection-status");
 const deviceSelector = document.getElementById("device-selector");
 const channelSelector = document.getElementById("channel-selector");
+const limitSelector = document.getElementById("limit-selector");
 
 let currentInput = null;
+
+// Initialize logger with default limit
+logger.setLimit(limitSelector.value);
 
 // Enable WebMidi.js and trigger the onEnabled() function when ready.
 WebMidi
@@ -31,6 +35,11 @@ function onEnabled() {
 
   channelSelector.addEventListener("change", () => {
     setupListeners();
+  });
+
+  limitSelector.addEventListener("change", () => {
+    logger.setLimit(limitSelector.value);
+    drawHistogram(plotElement, logger.getAll());
   });
 }
 
