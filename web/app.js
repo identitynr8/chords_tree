@@ -266,13 +266,18 @@ function pruneToFit(root) {
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const BRANCH_COLORS = ['#4f9dff', '#ff7a90', '#5fd38d', '#ffb547', '#b48cff', '#40d0d0', '#ff8f5a', '#d4e157'];
-const FONT = [30, 19, 15, 13, 12];
-const ROW_H = [60, 54, 40, 32, 28];
+// The future tree is self-similar: every level is the level above scaled by SCALE_STEP.
+// So when a child becomes the current chord, its subtree keeps its shape and the view
+// only has to slide + zoom into it.
+const SCALE_STEP = 0.74;
+const BASE_FONT = 30;
+const BASE_ROW = 64;   // leaf row height at depth 0 scale
+const BASE_GAP = 62;   // horizontal gap parent → child at depth 0 scale
 const HIST_FONT = 16;
 const HIST_SHOWN = 6;
-const HIST_GAP = 46;
-const COL_GAP = 70;
-const DURATION = 700;
+const HIST_GAP = 40;
+const HIST_DY = 0.3;   // how much of the original vertical step the history trail keeps
+const DURATION = 750;
 const SEP = '>';
 const START_KEY = '^';
 
@@ -284,60 +289,76 @@ const el = (tag, attrs = {}, parent) => {
 };
 const textWidth = (label, font) => label.length * font * 0.62;
 const childKey = (key, canon) => (key === START_KEY ? canon : key + SEP + canon);
+const scaleAt = (depth) => SCALE_STEP ** depth;
+// Stable pseudo-random number in [0, 1) for a key — gives each branch its own length.
+function hash01(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
+  return ((h >>> 0) % 10007) / 10007;
+}
 
-// Position the future tree: x by depth column, y by leaf rows.
-function layoutFuture(root) {
+// Position the future tree relative to the current chord at (0, 0).
+// y: tidy leaf rows (subtrees occupy disjoint bands); x: each child sits a
+// branch-specific distance to the right of its own parent (no strict columns).
+function layoutFuture(root, rootKey) {
   let cursor = 0;
   const nodes = [];
-  (function place(n, depth, color) {
-    n.depth = depth; n.color = color;
+  (function place(n, depth, key, color) {
+    const s = scaleAt(depth);
+    n.depth = depth; n.key = key; n.color = color; n.scale = s;
     n.label = prettyOf(n.canon);
-    n.font = FONT[depth];
-    n.width = textWidth(n.label, n.font) + 24;
+    n.font = BASE_FONT * s;
+    n.width = textWidth(n.label, n.font) + 24 * s;
     nodes.push(n);
+    const rowH = BASE_ROW * s;
     const startCursor = cursor;
     const startIdx = nodes.length;
     if (!n.kids.length) {
-      n.y = cursor + ROW_H[depth] / 2;
-      cursor += ROW_H[depth];
+      n.y = cursor + rowH / 2;
+      cursor += rowH;
     } else {
-      n.kids.forEach((k, i) => place(k, depth + 1, depth === 0 ? BRANCH_COLORS[i % BRANCH_COLORS.length] : color));
+      n.kids.forEach((k, i) => place(k, depth + 1, childKey(key, k.canon),
+        depth === 0 ? BRANCH_COLORS[i % BRANCH_COLORS.length] : color));
       n.y = (n.kids[0].y + n.kids[n.kids.length - 1].y) / 2;
       // A thin subtree (e.g. a single chain of small nodes) must still leave room for this node.
       const span = cursor - startCursor;
-      if (depth > 0 && span < ROW_H[depth]) {
-        const shift = (ROW_H[depth] - span) / 2;
+      if (span < rowH) {
+        const shift = (rowH - span) / 2;
         for (let i = startIdx; i < nodes.length; i++) nodes[i].y += shift;
         n.y += shift;
-        cursor = startCursor + ROW_H[depth];
+        cursor = startCursor + rowH;
       }
     }
-  })(root, 0, '#7cc4ff');
+  })(root, 0, rootKey, '#7cc4ff');
 
-  const colW = [];
-  for (const n of nodes) colW[n.depth] = Math.max(colW[n.depth] || 0, n.width);
-  const colX = [0];
-  for (let d = 1; d < colW.length; d++) colX[d] = colX[d - 1] + colW[d - 1] / 2 + COL_GAP + colW[d] / 2;
   const ry = root.y;
-  for (const n of nodes) { n.x = colX[n.depth]; n.y -= ry; }
+  (function placeX(n, x) {
+    n.x = x;
+    n.y -= ry;
+    for (const k of n.kids) {
+      const gap = BASE_GAP * n.scale * (0.7 + 0.7 * hash01(k.key));
+      placeX(k, x + n.width / 2 + gap + k.width / 2);
+    }
+  })(root, 0);
 }
 
 // Build the target scene: history trail + current chord + future tree.
-function buildModel(root, hist) {
-  layoutFuture(root);
-  const nodes = [], links = [];
-  const totalW = root.w || 1;
+// dys[i] = vertical offset chord i had relative to chord i-1 when it was played.
+function buildModel(root, hist, dys = []) {
   const rootKey = hist.length ? hist.join(SEP) : START_KEY;
+  layoutFuture(root, rootKey);
+  const nodes = [], links = [];
 
-  // history trail, oldest first so parents precede children
+  // history trail: walk left from the current chord, retracing the path's ups and downs
   const first = Math.max(0, hist.length - 1 - HIST_SHOWN);
   const trail = [];
-  let x = -root.width / 2;
+  let x = -root.width / 2, y = 0;
   for (let i = hist.length - 2; i >= first; i--) {
     const label = prettyOf(hist[i]);
     const w = textWidth(label, HIST_FONT) + 24;
     x -= HIST_GAP + w / 2;
-    trail.unshift({ i, label, w, x });
+    y -= (dys[i + 1] || 0) * HIST_DY;
+    trail.unshift({ i, label, w, x, y });
     x -= w / 2;
   }
   trail.forEach((t, j) => {
@@ -347,32 +368,30 @@ function buildModel(root, hist) {
       key, role: 'history', canon: hist[t.i], label: t.label, histIndex: t.i,
       parentKey: j > 0 ? hist.slice(0, t.i).join(SEP) : null,
       style: { fill: '#1b2330', fillOp: 1, stroke: '#4a5a72', text: '#aab6c6' },
-      target: { x: t.x, y: 0, w: t.w, h: HIST_FONT * 1.75, font: HIST_FONT, op: Math.max(0.35, 1 - age * 0.12) },
+      target: { x: t.x, y: t.y, w: t.w, h: HIST_FONT * 1.75, font: HIST_FONT, op: Math.max(0.35, 1 - age * 0.12) },
     });
     const next = hist.slice(0, t.i + 2).join(SEP);
     links.push({ key: next, parentKey: key, color: '#4a5a72', target: { op: 0.8, sw: 3 } });
   });
 
-  (function walk(n, key, parentKey, path) {
-    const depth = n.depth;
-    const share = depth === 0 ? 1 : n.w / totalW;
+  (function walk(n, parentKey, path) {
+    const sibSum = n.kids.reduce((s, k) => s + k.w, 0) || 1;
     nodes.push({
-      key, parentKey, path, canon: n.canon, label: n.label, color: n.color,
-      role: depth === 0 ? 'current' : 'future',
-      style: depth === 0
+      key: n.key, parentKey, path, canon: n.canon, label: n.label, color: n.color,
+      role: n.depth === 0 ? 'current' : 'future',
+      style: n.depth === 0
         ? { fill: '#1d3550', fillOp: 1, stroke: '#7cc4ff', text: '#ffffff' }
-        : { fill: n.color, fillOp: 0.25 + 0.6 * Math.sqrt(share), stroke: n.color, text: '#ffffff' },
-      target: {
-        x: n.x, y: n.y, w: n.width, h: n.font * 1.75, font: n.font, op: 1,
-      },
+        : { fill: n.color, fillOp: 0.3 + 0.45 * Math.sqrt(n.share ?? 1), stroke: n.color, text: '#ffffff' },
+      target: { x: n.x, y: n.y, w: n.width, h: n.font * 1.75, font: n.font, op: 1 },
     });
     for (const k of n.kids) {
-      const kk = childKey(key, k.canon);
-      const s = Math.sqrt(k.w / totalW);
-      links.push({ key: kk, parentKey: key, color: k.color, target: { op: 0.35 + 0.55 * s, sw: 1.5 + 12 * s } });
-      walk(k, kk, key, [...path, k.canon]);
+      k.share = k.w / sibSum; // share among siblings → same look at any depth
+      const s = Math.sqrt(k.share);
+      links.push({ key: k.key, parentKey: n.key, color: k.color,
+        target: { op: 0.35 + 0.55 * s, sw: n.scale * (1.5 + 11 * s) } });
+      walk(k, n.key, [...path, k.canon]);
     }
-  })(root, rootKey, hist.length > 1 ? hist.slice(0, -1).join(SEP) : null, []);
+  })(root, hist.length > 1 ? hist.slice(0, -1).join(SEP) : null, []);
 
   return { nodes, links };
 }
@@ -412,9 +431,29 @@ function createNodeView(key) {
   return v;
 }
 
+// Re-express the whole scene in a frame where the chord that is about to become
+// current sits at (0, 0) with scale 1. The camera is compensated, so nothing moves
+// on screen; the following animation then is mostly the camera sliding/zooming.
+function renormalize(model) {
+  const cur = model.nodes.find((m) => m.role === 'current');
+  const v = cur && scene.nodes.get(cur.key);
+  if (!v || !v.cur) return;
+  const px = v.cur.x, py = v.cur.y;
+  const sc = v.model?.role === 'future' ? v.cur.font / BASE_FONT : 1;
+  if (px === 0 && py === 0 && sc === 1) return;
+  for (const n of scene.nodes.values()) {
+    const c = n.cur;
+    c.x = (c.x - px) / sc; c.y = (c.y - py) / sc;
+    c.w /= sc; c.h /= sc; c.font /= sc;
+  }
+  for (const l of scene.links.values()) l.cur.sw /= sc;
+  scene.cam = { tx: scene.cam.tx + scene.cam.s * px, ty: scene.cam.ty + scene.cam.s * py, s: scene.cam.s * sc };
+}
+
 function renderScene(model) {
   const first = scene.cam === null;
   const seen = new Set();
+  if (!first) renormalize(model);
 
   for (const m of model.nodes) {
     seen.add(m.key);
@@ -483,6 +522,7 @@ function renderScene(model) {
   scene.t0 = performance.now();
   if (first) { scene.cam = scene.camTo; frame(scene.t0 + DURATION); return; }
   cancelAnimationFrame(scene.raf);
+  scene.animating = true;
   scene.raf = requestAnimationFrame(frame);
 }
 
@@ -498,7 +538,7 @@ function fitCamera(model) {
   const W = r.width > 50 ? r.width : window.innerWidth;
   const H = r.height > 50 ? r.height : Math.max(300, window.innerHeight - 260);
   const padX = 40, padTop = 60, padBottom = 20;
-  const s = Math.min(1.25, (W - 2 * padX) / (maxX - minX || 1), (H - padTop - padBottom) / (maxY - minY || 1));
+  const s = Math.min(1.15, (W - 2 * padX) / (maxX - minX || 1), (H - padTop - padBottom) / (maxY - minY || 1));
   return {
     s,
     tx: (W - (maxX - minX) * s) / 2 - minX * s,
@@ -545,18 +585,26 @@ function frame(now) {
   }
 
   if (t < 1) { scene.raf = requestAnimationFrame(frame); return; }
+  scene.animating = false;
   for (const [key, v] of scene.nodes) if (v.exiting) { v.outer.remove(); scene.nodes.delete(key); }
   for (const [key, l] of scene.links) if (l.exiting) { l.path.remove(); scene.links.delete(key); }
 }
 
+let lastSize = '';
 function refit() {
+  const r = svg.getBoundingClientRect();
+  const size = `${Math.round(r.width)}x${Math.round(r.height)}`;
+  if (size === lastSize) return;
+  lastSize = size;
   if (!scene.cam || !scene.model) return;
-  scene.camFrom = scene.camTo = scene.cam = fitCamera(scene.model);
+  scene.camTo = fitCamera(scene.model);
+  if (scene.animating) return; // the running transition will glide to the new camera
+  scene.camFrom = scene.cam = scene.camTo;
   camG.setAttribute('transform', `translate(${scene.cam.tx},${scene.cam.ty}) scale(${scene.cam.s})`);
 }
 
-function showScene(root, hist) {
-  const model = buildModel(root, hist);
+function showScene(root, hist, dys) {
+  const model = buildModel(root, hist, dys);
   scene.model = model;
   unfocus();
   renderScene(model);
@@ -627,7 +675,11 @@ function commitChord(canon, { source, detection } = {}) {
   state.lastDetection = detection || null;
   if (last && last.canon === canon) { renderInfo(); return; }
   const rank = state.lastSuggestions.indexOf(canon);
-  state.history.push({ canon, followedRank: rank >= 0 ? rank + 1 : null, source });
+  // Remember where this chord sat in the previous tree, so the history trail can retrace it.
+  const curKey = state.history.length ? state.history.map((h) => h.canon).join(SEP) : START_KEY;
+  const v = scene.nodes.get(childKey(curKey, canon));
+  const dy = v && !v.exiting && v.model?.role === 'future' ? Math.max(-150, Math.min(150, v.to.y)) : 0;
+  state.history.push({ canon, followedRank: rank >= 0 ? rank + 1 : null, source, dy });
   update();
 }
 
@@ -642,7 +694,7 @@ function update() {
   state.contextUsed = contextUsed;
   state.deadEnd = !root.kids.length;
   renderInfo();
-  showScene(root, hist);
+  showScene(root, hist, state.history.map((h) => h.dy || 0));
 }
 
 function rewindTo(i) {
