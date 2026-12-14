@@ -159,9 +159,10 @@ code { background: var(--panel); padding: .05rem .35rem; border-radius: 4px; }
 }
 .node { cursor: pointer; transition: opacity .15s; }
 .node rect { transition: fill .5s, fill-opacity .5s, stroke .5s, filter .15s; stroke-width: 1.5; }
+.node rect.bg { fill: var(--bg); stroke: none; transition: none; }
 .node text { pointer-events: none; }
 .node .label { font-weight: 600; transition: fill .5s; }
-.node:hover rect { stroke-width: 3; filter: brightness(1.25); }
+.node:hover rect:not(.bg) { stroke-width: 3; filter: brightness(1.25); }
 .node.current { cursor: default; }
 .node.current rect { stroke-width: 2.5; }
 .node.current:hover rect { stroke-width: 2.5; filter: none; }
