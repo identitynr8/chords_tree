@@ -137,7 +137,7 @@ main {
 .context { font-size: .8rem; color: var(--muted); margin-top: .2rem; }
 .context b { color: var(--accent); font-weight: 600; }
 
-.empty, .loader {
+.loader {
   position: absolute;
   inset: 0;
   display: flex;
@@ -149,32 +149,28 @@ main {
   gap: .5rem;
   padding: 2rem;
 }
-.empty .big { font-size: 2.6rem; color: var(--text); font-weight: 700; }
 code { background: var(--panel); padding: .05rem .35rem; border-radius: 4px; }
 
-/* tree elements */
+/* tree elements (geometry is animated from JS; colours transition in CSS) */
 .link {
   fill: none;
   stroke-linecap: round;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: draw .5s ease-out forwards;
-  transition: opacity .15s;
+  transition: stroke .5s, opacity .15s;
 }
-.node { cursor: pointer; opacity: 0; animation: fadein .35s ease-out forwards; }
-.node rect { transition: stroke-width .15s, filter .15s; }
+.node { cursor: pointer; transition: opacity .15s; }
+.node rect { transition: fill .5s, fill-opacity .5s, stroke .5s, filter .15s; stroke-width: 1.5; }
 .node text { pointer-events: none; }
-.node .label { font-weight: 600; fill: #fff; }
+.node .label { font-weight: 600; transition: fill .5s; }
 .node .prob { fill: rgba(255, 255, 255, .7); font-weight: 500; }
 .node:hover rect { stroke-width: 3; filter: brightness(1.25); }
-.node.root { cursor: default; }
-.node.root rect { fill: #1d3550; stroke: var(--accent); stroke-width: 2.5; }
+.node.current { cursor: default; }
+.node.current rect { stroke-width: 2.5; }
+.node.current:hover rect { stroke-width: 2.5; filter: none; }
+.node.history:hover rect { stroke: var(--accent) !important; }
 
 #tree.focus .link:not(.on) { opacity: .12; }
-#tree.focus .node:not(.on):not(.root) { opacity: .25 !important; }
+#tree.focus .node:not(.on):not(.current) { opacity: .25; }
 
-@keyframes draw { to { stroke-dashoffset: 0; } }
-@keyframes fadein { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
 @keyframes pop { from { transform: scale(.7); opacity: 0; } to { transform: none; opacity: 1; } }
 
 /* ---------- piano ---------- */

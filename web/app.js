@@ -257,13 +257,24 @@ function pruneToFit(root) {
 }
 
 /* ======================================================================
- * Tree rendering (SVG, left-to-right)
+ * Tree rendering (SVG, left-to-right) with animated transitions.
+ * Every node has a stable key = the chord sequence from the start of the
+ * history up to that node. When a suggested chord is played, its node keeps
+ * its key, so it smoothly slides into the "current" position and its
+ * subtree carries over; the previous chord moves into the history trail.
  * ==================================================================== */
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const BRANCH_COLORS = ['#4f9dff', '#ff7a90', '#5fd38d', '#ffb547', '#b48cff', '#40d0d0', '#ff8f5a', '#d4e157'];
 const FONT = [30, 19, 15, 13, 12];
 const ROW_H = [60, 54, 40, 32, 28];
+const HIST_FONT = 16;
+const HIST_SHOWN = 6;
+const HIST_GAP = 46;
+const COL_GAP = 70;
+const DURATION = 700;
+const SEP = '>';
+const START_KEY = '^';
 
 const el = (tag, attrs = {}, parent) => {
   const e = document.createElementNS(SVGNS, tag);
@@ -271,16 +282,18 @@ const el = (tag, attrs = {}, parent) => {
   if (parent) parent.appendChild(e);
   return e;
 };
+const textWidth = (label, font) => label.length * font * 0.62;
+const childKey = (key, canon) => (key === START_KEY ? canon : key + SEP + canon);
 
-function layout(root) {
+// Position the future tree: x by depth column, y by leaf rows.
+function layoutFuture(root) {
   let cursor = 0;
   const nodes = [];
-  (function place(n, depth, x, id, color) {
-    n.depth = depth; n.x = x; n.id = id; n.color = color;
-    const label = prettyOf(n.canon);
-    n.label = label;
+  (function place(n, depth, color) {
+    n.depth = depth; n.color = color;
+    n.label = prettyOf(n.canon);
     n.font = FONT[depth];
-    n.width = label.length * n.font * 0.62 + (depth === 1 ? 62 : 24);
+    n.width = textWidth(n.label, n.font) + (depth === 1 ? 62 : 24);
     nodes.push(n);
     const startCursor = cursor;
     const startIdx = nodes.length;
@@ -288,9 +301,7 @@ function layout(root) {
       n.y = cursor + ROW_H[depth] / 2;
       cursor += ROW_H[depth];
     } else {
-      n.kids.forEach((k, i) => {
-        place(k, depth + 1, 0, `${id}-${i}`, depth === 0 ? BRANCH_COLORS[i % BRANCH_COLORS.length] : color);
-      });
+      n.kids.forEach((k, i) => place(k, depth + 1, depth === 0 ? BRANCH_COLORS[i % BRANCH_COLORS.length] : color));
       n.y = (n.kids[0].y + n.kids[n.kids.length - 1].y) / 2;
       // A thin subtree (e.g. a single chain of small nodes) must still leave room for this node.
       const span = cursor - startCursor;
@@ -301,129 +312,301 @@ function layout(root) {
         cursor = startCursor + ROW_H[depth];
       }
     }
-  })(root, 0, 0, 'n', '#7cc4ff');
+  })(root, 0, '#7cc4ff');
 
-  // Column x positions: align every depth to a common column so the tree reads as levels.
-  const colRight = [];
-  for (const n of nodes) colRight[n.depth] = Math.max(colRight[n.depth] || 0, n.width);
+  const colW = [];
+  for (const n of nodes) colW[n.depth] = Math.max(colW[n.depth] || 0, n.width);
   const colX = [0];
-  for (let d = 1; d < colRight.length; d++) colX[d] = colX[d - 1] + colRight[d - 1] / 2 + 70 + colRight[d] / 2;
-  for (const n of nodes) n.x = colX[n.depth];
-  return { nodes, height: cursor, colX, colRight };
+  for (let d = 1; d < colW.length; d++) colX[d] = colX[d - 1] + colW[d - 1] / 2 + COL_GAP + colW[d] / 2;
+  const ry = root.y;
+  for (const n of nodes) { n.x = colX[n.depth]; n.y -= ry; }
 }
 
-const svg = document.getElementById('tree');
-let currentTree = null;
-
-function renderTree(root) {
-  svg.innerHTML = '';
-  svg.classList.remove('focus');
-  if (!root) return;
-  const { nodes, height } = layout(root);
+// Build the target scene: history trail + current chord + future tree.
+function buildModel(root, hist) {
+  layoutFuture(root);
+  const nodes = [], links = [];
   const totalW = root.w || 1;
   const level1Sum = root.kids.reduce((s, k) => s + k.w, 0) || 1;
+  const rootKey = hist.length ? hist.join(SEP) : START_KEY;
 
-  // viewBox: fit the content but never zoom in more than 1.25x
-  const minX = -root.width / 2 - 20;
-  const maxX = Math.max(...nodes.map((n) => n.x + n.width / 2)) + 20;
-  const minY = -10, maxY = height + 10;
-  const rect = svg.getBoundingClientRect();
-  const z = 1.25;
-  let vw = maxX - minX, vh = maxY - minY;
-  let vx = minX, vy = minY;
-  if (vw < rect.width / z) { vx -= (rect.width / z - vw) / 2; vw = rect.width / z; }
-  if (vh < rect.height / z) { vy -= (rect.height / z - vh) / 2; vh = rect.height / z; }
-  svg.setAttribute('viewBox', `${vx} ${vy} ${vw} ${vh}`);
-  svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  // history trail, oldest first so parents precede children
+  const first = Math.max(0, hist.length - 1 - HIST_SHOWN);
+  const trail = [];
+  let x = -root.width / 2;
+  for (let i = hist.length - 2; i >= first; i--) {
+    const label = prettyOf(hist[i]);
+    const w = textWidth(label, HIST_FONT) + 24;
+    x -= HIST_GAP + w / 2;
+    trail.unshift({ i, label, w, x });
+    x -= w / 2;
+  }
+  trail.forEach((t, j) => {
+    const key = hist.slice(0, t.i + 1).join(SEP);
+    const age = trail.length - j;
+    nodes.push({
+      key, role: 'history', canon: hist[t.i], label: t.label, histIndex: t.i,
+      parentKey: j > 0 ? hist.slice(0, t.i).join(SEP) : null,
+      style: { fill: '#1b2330', fillOp: 1, stroke: '#4a5a72', text: '#aab6c6' },
+      target: { x: t.x, y: 0, w: t.w, h: HIST_FONT * 1.75, font: HIST_FONT, op: Math.max(0.35, 1 - age * 0.12), labelDx: 0, probOp: 0 },
+    });
+    const next = hist.slice(0, t.i + 2).join(SEP);
+    links.push({ key: next, parentKey: key, color: '#4a5a72', target: { op: 0.8, sw: 3 } });
+  });
 
-  const linksG = el('g', {}, svg);
-  const nodesG = el('g', {}, svg);
-
-  for (const n of nodes) {
+  (function walk(n, key, parentKey, path) {
+    const depth = n.depth;
+    const share = depth === 0 ? 1 : n.w / totalW;
+    nodes.push({
+      key, parentKey, path, canon: n.canon, label: n.label, color: n.color,
+      role: depth === 0 ? 'current' : 'future',
+      prob: depth === 1 ? Math.round((100 * n.w) / level1Sum) + '%' : '',
+      style: depth === 0
+        ? { fill: '#1d3550', fillOp: 1, stroke: '#7cc4ff', text: '#ffffff' }
+        : { fill: n.color, fillOp: 0.25 + 0.6 * Math.sqrt(share), stroke: n.color, text: '#ffffff' },
+      target: {
+        x: n.x, y: n.y, w: n.width, h: n.font * 1.75, font: n.font, op: 1,
+        labelDx: depth === 1 ? -20 : 0, probOp: depth === 1 ? 1 : 0,
+      },
+    });
     for (const k of n.kids) {
-      const x1 = n.x + n.width / 2, y1 = n.y, x2 = k.x - k.width / 2, y2 = k.y;
-      const mx = (x1 + x2) / 2;
-      const share = k.w / totalW;
-      el('path', {
-        class: 'link',
-        'data-id': k.id,
-        d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`,
-        stroke: k.color,
-        'stroke-width': (1.5 + 12 * Math.sqrt(share)).toFixed(2),
-        'stroke-opacity': (0.35 + 0.55 * Math.sqrt(share)).toFixed(2),
-        pathLength: 1,
-        style: `animation-delay:${(k.depth - 1) * 110}ms`,
-      }, linksG);
+      const kk = childKey(key, k.canon);
+      const s = Math.sqrt(k.w / totalW);
+      links.push({ key: kk, parentKey: key, color: k.color, target: { op: 0.35 + 0.55 * s, sw: 1.5 + 12 * s } });
+      walk(k, kk, key, [...path, k.canon]);
     }
-  }
+  })(root, rootKey, hist.length > 1 ? hist.slice(0, -1).join(SEP) : null, []);
 
-  for (const n of nodes) {
-    const outer = el('g', { transform: `translate(${n.x},${n.y})` }, nodesG);
-    const g = el('g', {
-      class: 'node' + (n.depth === 0 ? ' root' : ''),
-      'data-id': n.id,
-      style: `animation-delay:${n.depth * 110}ms`,
-    }, outer);
-    const h = n.font * 1.75;
-    const share = n.depth === 0 ? 1 : n.w / totalW;
-    el('rect', {
-      x: -n.width / 2, y: -h / 2, width: n.width, height: h, rx: h / 2,
-      fill: n.depth === 0 ? '' : n.color,
-      'fill-opacity': n.depth === 0 ? 1 : (0.25 + 0.6 * Math.sqrt(share)).toFixed(2),
-      stroke: n.color, 'stroke-width': 1.5,
-    }, g);
-    const label = el('text', {
-      class: 'label', 'font-size': n.font, 'dominant-baseline': 'central',
-      'text-anchor': 'middle', x: n.depth === 1 ? -20 : 0,
-    }, g);
-    label.textContent = n.label;
-    if (n.depth === 1) {
-      const p = el('text', {
-        class: 'prob', 'font-size': 12, 'dominant-baseline': 'central', 'text-anchor': 'end',
-        x: n.width / 2 - 12,
-      }, g);
-      p.textContent = Math.round((100 * n.w) / level1Sum) + '%';
-    }
-    if (n.depth > 0) {
-      g.addEventListener('mouseenter', () => focusNode(n));
-      g.addEventListener('mouseleave', unfocus);
-      g.addEventListener('click', () => followPath(n));
-    }
-    n.el = g;
-  }
-  currentTree = { root, nodes };
+  return { nodes, links };
 }
 
-function focusNode(n) {
+/* ---------- scene graph with tweening ---------- */
+
+const svg = document.getElementById('tree');
+const camG = el('g', {}, svg);
+const linksG = el('g', {}, camG);
+const nodesG = el('g', {}, camG);
+
+const scene = {
+  nodes: new Map(), // key -> view
+  links: new Map(), // child key -> view
+  cam: null, camFrom: null, camTo: null,
+  t0: 0, raf: 0,
+};
+
+const lerp = (a, b, t) => a + (b - a) * t;
+const clamp01 = (t) => Math.max(0, Math.min(1, t));
+const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+const lerpState = (a, b, t) => {
+  const o = {};
+  for (const k in b) o[k] = lerp(a[k] ?? b[k], b[k], t);
+  return o;
+};
+
+function createNodeView(key) {
+  const outer = el('g', {}, nodesG);
+  const g = el('g', { class: 'node', 'data-key': key }, outer);
+  const rect = el('rect', {}, g);
+  const label = el('text', { class: 'label', 'dominant-baseline': 'central', 'text-anchor': 'middle' }, g);
+  const prob = el('text', { class: 'prob', 'font-size': 12, 'dominant-baseline': 'central', 'text-anchor': 'end' }, g);
+  const v = { key, outer, g, rect, label, prob, cur: null, from: null, to: null, model: null };
+  g.addEventListener('mouseenter', () => onNodeEnter(v));
+  g.addEventListener('mouseleave', onNodeLeave);
+  g.addEventListener('click', () => onNodeClick(v));
+  return v;
+}
+
+function renderScene(model) {
+  const first = scene.cam === null;
+  const seen = new Set();
+
+  for (const m of model.nodes) {
+    seen.add(m.key);
+    let v = scene.nodes.get(m.key);
+    if (!v) {
+      v = createNodeView(m.key);
+      const anchor = m.parentKey && scene.nodes.get(m.parentKey)?.cur;
+      v.cur = first
+        ? { ...m.target }
+        : anchor
+          ? { ...m.target, x: anchor.x, y: anchor.y, w: m.target.w * 0.6, op: 0, probOp: 0 }
+          : { ...m.target, x: m.target.x + (m.role === 'history' ? -40 : 40), op: 0, probOp: 0 };
+      v.entering = !first;
+      scene.nodes.set(m.key, v);
+    } else {
+      v.entering = v.exiting; // revived nodes fade back in
+    }
+    v.exiting = false;
+    v.model = m;
+    v.from = { ...v.cur };
+    v.to = m.target;
+    v.g.setAttribute('class', `node ${m.role}`);
+    v.label.textContent = m.label;
+    v.prob.textContent = m.prob || '';
+    v.rect.style.fill = m.style.fill;
+    v.rect.style.fillOpacity = m.style.fillOp;
+    v.rect.style.stroke = m.style.stroke;
+    v.label.style.fill = m.style.text;
+    nodesG.appendChild(v.outer); // keep paint order: history, current, future
+  }
+  for (const [key, v] of scene.nodes) {
+    if (seen.has(key)) continue;
+    v.from = { ...v.cur };
+    v.to = { ...v.cur, op: 0 };
+    v.exiting = true;
+    v.entering = false;
+  }
+
+  const seenLinks = new Set();
+  for (const m of model.links) {
+    seenLinks.add(m.key);
+    let l = scene.links.get(m.key);
+    if (!l) {
+      l = { key: m.key, path: el('path', { class: 'link', 'data-key': m.key }, linksG) };
+      l.cur = first ? { ...m.target } : { ...m.target, op: 0 };
+      l.entering = !first;
+      scene.links.set(m.key, l);
+    } else {
+      l.entering = l.exiting;
+    }
+    l.exiting = false;
+    l.parentKey = m.parentKey;
+    l.from = { ...l.cur };
+    l.to = m.target;
+    l.path.style.stroke = m.color;
+  }
+  for (const [key, l] of scene.links) {
+    if (seenLinks.has(key)) continue;
+    l.from = { ...l.cur };
+    l.to = { ...l.cur, op: 0 };
+    l.exiting = true;
+    l.entering = false;
+  }
+
+  scene.camTo = fitCamera(model);
+  scene.camFrom = scene.cam || scene.camTo;
+  scene.t0 = performance.now();
+  if (first) { scene.cam = scene.camTo; frame(scene.t0 + DURATION); return; }
+  cancelAnimationFrame(scene.raf);
+  scene.raf = requestAnimationFrame(frame);
+}
+
+function fitCamera(model) {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const m of model.nodes) {
+    const t = m.target;
+    minX = Math.min(minX, t.x - t.w / 2); maxX = Math.max(maxX, t.x + t.w / 2);
+    minY = Math.min(minY, t.y - t.h / 2); maxY = Math.max(maxY, t.y + t.h / 2);
+  }
+  const { width: W, height: H } = svg.getBoundingClientRect();
+  const padX = 40, padTop = 60, padBottom = 20;
+  const s = Math.min(1.25, (W - 2 * padX) / (maxX - minX || 1), (H - padTop - padBottom) / (maxY - minY || 1));
+  return {
+    s,
+    tx: (W - (maxX - minX) * s) / 2 - minX * s,
+    ty: padTop + (H - padTop - padBottom - (maxY - minY) * s) / 2 - minY * s,
+  };
+}
+
+function frame(now) {
+  const t = clamp01((now - scene.t0) / DURATION);
+  const e = ease(t);
+  const eIn = ease(clamp01((t - 0.3) / 0.7));   // entering elements appear after the movement starts
+  const eOut = ease(clamp01(t / 0.45));         // leaving elements fade quickly
+
+  scene.cam = lerpState(scene.camFrom, scene.camTo, e);
+  camG.setAttribute('transform', `translate(${scene.cam.tx},${scene.cam.ty}) scale(${scene.cam.s})`);
+
+  for (const v of scene.nodes.values()) {
+    const c = lerpState(v.from, v.to, e);
+    if (v.entering) { c.op = lerp(v.from.op, v.to.op, eIn); c.probOp = lerp(v.from.probOp, v.to.probOp, eIn); }
+    if (v.exiting) c.op = lerp(v.from.op, 0, eOut);
+    v.cur = c;
+    v.outer.setAttribute('transform', `translate(${c.x},${c.y})`);
+    v.outer.setAttribute('opacity', c.op.toFixed(3));
+    v.rect.setAttribute('x', -c.w / 2);
+    v.rect.setAttribute('y', -c.h / 2);
+    v.rect.setAttribute('width', c.w);
+    v.rect.setAttribute('height', c.h);
+    v.rect.setAttribute('rx', c.h / 2);
+    v.label.setAttribute('font-size', c.font);
+    v.label.setAttribute('x', c.labelDx);
+    v.prob.setAttribute('x', c.w / 2 - 12);
+    v.prob.setAttribute('opacity', c.probOp.toFixed(3));
+  }
+
+  for (const l of scene.links.values()) {
+    const c = lerpState(l.from, l.to, e);
+    if (l.entering) c.op = lerp(l.from.op, l.to.op, eIn);
+    if (l.exiting) c.op = lerp(l.from.op, 0, eOut);
+    l.cur = c;
+    const p = scene.nodes.get(l.parentKey)?.cur, k = scene.nodes.get(l.key)?.cur;
+    if (!p || !k) { l.path.setAttribute('opacity', 0); continue; }
+    const x1 = p.x + p.w / 2, y1 = p.y, x2 = k.x - k.w / 2, y2 = k.y;
+    const mx = (x1 + x2) / 2;
+    l.path.setAttribute('d', `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`);
+    l.path.setAttribute('stroke-width', c.sw.toFixed(2));
+    l.path.setAttribute('stroke-opacity', (c.op * Math.min(p.op, k.op, 1)).toFixed(3));
+  }
+
+  if (t < 1) { scene.raf = requestAnimationFrame(frame); return; }
+  for (const [key, v] of scene.nodes) if (v.exiting) { v.outer.remove(); scene.nodes.delete(key); }
+  for (const [key, l] of scene.links) if (l.exiting) { l.path.remove(); scene.links.delete(key); }
+}
+
+function refit() {
+  if (!scene.cam || !scene.model) return;
+  scene.camFrom = scene.camTo = scene.cam = fitCamera(scene.model);
+  camG.setAttribute('transform', `translate(${scene.cam.tx},${scene.cam.ty}) scale(${scene.cam.s})`);
+}
+
+function showScene(root, hist) {
+  const model = buildModel(root, hist);
+  scene.model = model;
+  unfocus();
+  renderScene(model);
+}
+
+/* ---------- interaction ---------- */
+
+let hoverTimer;
+function onNodeEnter(v) {
+  const m = v.model;
+  if (!m || v.exiting || m.role === 'current') return;
   svg.classList.add('focus');
-  const isRelated = (id) => id === n.id || n.id.startsWith(id + '-') || id.startsWith(n.id + '-');
-  svg.querySelectorAll('[data-id]').forEach((e) => e.classList.toggle('on', isRelated(e.dataset.id)));
-  const c = infoOf(n.canon).chord;
-  if (c) piano.preview(voicing(c), n.color);
+  const isRelated = (k) => k === m.key || m.key.startsWith(k + SEP) || k.startsWith(m.key + SEP);
+  svg.querySelectorAll('[data-key]').forEach((e) => e.classList.toggle('on', isRelated(e.dataset.key)));
+  const c = infoOf(m.canon).chord;
+  if (!c) return;
+  piano.preview(voicing(c), m.role === 'future' ? m.color : '#8b98a9');
+  clearTimeout(hoverTimer);
+  if (ui.previewSound.checked) hoverTimer = setTimeout(() => synth.chord(voicing(c), 0.9), 350);
+}
+function onNodeLeave() {
+  clearTimeout(hoverTimer);
+  unfocus();
 }
 function unfocus() {
   svg.classList.remove('focus');
   piano.preview([]);
 }
-
-function pathTo(n) {
-  const ids = n.id.split('-').slice(1).map(Number);
-  const path = [];
-  let cur = currentTree.root;
-  for (const i of ids) { cur = cur.kids[i]; path.push(cur.canon); }
-  return path;
+function onNodeClick(v) {
+  const m = v.model;
+  if (!m || v.exiting) return;
+  clearTimeout(hoverTimer);
+  if (m.role === 'future') followPath(m.path);
+  else if (m.role === 'history') rewindTo(m.histIndex);
 }
 
 let followToken = 0;
-async function followPath(n) {
-  const path = pathTo(n);
+async function followPath(path) {
   const token = ++followToken;
   for (let i = 0; i < path.length; i++) {
     if (token !== followToken) return;
     const c = infoOf(path[i]).chord;
     if (c && ui.previewSound.checked) synth.chord(voicing(c), 1.1);
     commitChord(path[i], { source: 'click' });
-    if (i < path.length - 1) await new Promise((r) => setTimeout(r, 650));
+    if (i < path.length - 1) await new Promise((r) => setTimeout(r, DURATION + 150));
   }
 }
 
@@ -441,7 +624,6 @@ const ui = {
   history: document.getElementById('history'),
   detected: document.getElementById('detected'),
   context: document.getElementById('context'),
-  empty: document.getElementById('empty'),
   status: document.getElementById('midi-status'),
   liveSound: document.getElementById('opt-live-sound'),
   previewSound: document.getElementById('opt-preview-sound'),
@@ -465,15 +647,16 @@ function update() {
   pruneToFit(root);
   state.lastSuggestions = root.kids.map((k) => k.canon);
   state.contextUsed = contextUsed;
+  state.deadEnd = !root.kids.length;
   renderInfo();
-  if (!root.kids.length) {
-    renderTree(null);
-    ui.empty.classList.remove('hidden');
-    ui.empty.innerHTML = `<div class="big">${prettyOf(root.canon)}</div><div>No continuations known for this chord. Try another one.</div>`;
-    return;
-  }
-  ui.empty.classList.add('hidden');
-  renderTree(root);
+  showScene(root, hist);
+}
+
+function rewindTo(i) {
+  followToken++;
+  state.history = state.history.slice(0, i + 1);
+  state.lastDetection = null;
+  update();
 }
 
 function renderStart() {
@@ -484,8 +667,8 @@ function renderStart() {
   root.w = root.kids.reduce((s, k) => s + k.w, 0);
   DB.canonInfo.set('__start__', { name: 'Start', chord: { pretty: '▶ Play' }, pop: 0 });
   state.lastSuggestions = [];
-  ui.empty.classList.add('hidden');
-  renderTree(root);
+  state.deadEnd = false;
+  showScene(root, []);
 }
 
 function renderHistory() {
@@ -510,10 +693,7 @@ function renderHistory() {
       b.title = `This was suggestion #${h.followedRank}`;
       chip.appendChild(b);
     }
-    chip.addEventListener('click', () => {
-      state.history = state.history.slice(0, i + 1);
-      update();
-    });
+    chip.addEventListener('click', () => rewindTo(i));
     ui.history.appendChild(chip);
   });
   ui.history.scrollLeft = ui.history.scrollWidth;
@@ -531,7 +711,9 @@ function renderInfo() {
     ui.detected.innerHTML = 'Play a chord to start — or pick one of the common starting chords.';
   }
   const ctx = state.contextUsed || 1;
-  if (state.history.length > 1 && ctx > 1) {
+  if (state.deadEnd && state.history.length) {
+    ui.context.innerHTML = 'No continuations known for this chord — try another one.';
+  } else if (state.history.length > 1 && ctx > 1) {
     const chain = state.history.slice(-ctx).map((h) => prettyOf(h.canon)).join(' → ');
     ui.context.innerHTML = `Context-aware: continuations of <b>${chain}</b> weighted up`;
   } else {
@@ -788,22 +970,8 @@ ui.previewSound.addEventListener('change', () => ui.previewSound.blur());
 let resizeTimer;
 window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => currentTree && renderTree(currentTree.root), 150);
+  resizeTimer = setTimeout(refit, 150);
 });
-
-// Hover on a node also plays it softly (if enabled) — debounced so sweeping the mouse is quiet.
-let hoverTimer;
-svg.addEventListener('mouseover', (e) => {
-  const g = e.target.closest?.('.node:not(.root)');
-  clearTimeout(hoverTimer);
-  if (!g || !ui.previewSound.checked) return;
-  hoverTimer = setTimeout(() => {
-    const n = currentTree?.nodes.find((x) => x.id === g.dataset.id);
-    const c = n && infoOf(n.canon).chord;
-    if (c) synth.chord(voicing(c), 0.9);
-  }, 350);
-});
-svg.addEventListener('mouseout', () => clearTimeout(hoverTimer));
 
 function start(data) {
   loadDictionary(data);
