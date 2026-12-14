@@ -293,7 +293,7 @@ function layoutFuture(root) {
     n.depth = depth; n.color = color;
     n.label = prettyOf(n.canon);
     n.font = FONT[depth];
-    n.width = textWidth(n.label, n.font) + (depth === 1 ? 62 : 24);
+    n.width = textWidth(n.label, n.font) + 24;
     nodes.push(n);
     const startCursor = cursor;
     const startIdx = nodes.length;
@@ -327,7 +327,6 @@ function buildModel(root, hist) {
   layoutFuture(root);
   const nodes = [], links = [];
   const totalW = root.w || 1;
-  const level1Sum = root.kids.reduce((s, k) => s + k.w, 0) || 1;
   const rootKey = hist.length ? hist.join(SEP) : START_KEY;
 
   // history trail, oldest first so parents precede children
@@ -348,7 +347,7 @@ function buildModel(root, hist) {
       key, role: 'history', canon: hist[t.i], label: t.label, histIndex: t.i,
       parentKey: j > 0 ? hist.slice(0, t.i).join(SEP) : null,
       style: { fill: '#1b2330', fillOp: 1, stroke: '#4a5a72', text: '#aab6c6' },
-      target: { x: t.x, y: 0, w: t.w, h: HIST_FONT * 1.75, font: HIST_FONT, op: Math.max(0.35, 1 - age * 0.12), labelDx: 0, probOp: 0 },
+      target: { x: t.x, y: 0, w: t.w, h: HIST_FONT * 1.75, font: HIST_FONT, op: Math.max(0.35, 1 - age * 0.12) },
     });
     const next = hist.slice(0, t.i + 2).join(SEP);
     links.push({ key: next, parentKey: key, color: '#4a5a72', target: { op: 0.8, sw: 3 } });
@@ -360,13 +359,11 @@ function buildModel(root, hist) {
     nodes.push({
       key, parentKey, path, canon: n.canon, label: n.label, color: n.color,
       role: depth === 0 ? 'current' : 'future',
-      prob: depth === 1 ? Math.round((100 * n.w) / level1Sum) + '%' : '',
       style: depth === 0
         ? { fill: '#1d3550', fillOp: 1, stroke: '#7cc4ff', text: '#ffffff' }
         : { fill: n.color, fillOp: 0.25 + 0.6 * Math.sqrt(share), stroke: n.color, text: '#ffffff' },
       target: {
         x: n.x, y: n.y, w: n.width, h: n.font * 1.75, font: n.font, op: 1,
-        labelDx: depth === 1 ? -20 : 0, probOp: depth === 1 ? 1 : 0,
       },
     });
     for (const k of n.kids) {
@@ -408,8 +405,7 @@ function createNodeView(key) {
   const g = el('g', { class: 'node', 'data-key': key }, outer);
   const rect = el('rect', {}, g);
   const label = el('text', { class: 'label', 'dominant-baseline': 'central', 'text-anchor': 'middle' }, g);
-  const prob = el('text', { class: 'prob', 'font-size': 12, 'dominant-baseline': 'central', 'text-anchor': 'end' }, g);
-  const v = { key, outer, g, rect, label, prob, cur: null, from: null, to: null, model: null };
+  const v = { key, outer, g, rect, label, cur: null, from: null, to: null, model: null };
   g.addEventListener('mouseenter', () => onNodeEnter(v));
   g.addEventListener('mouseleave', onNodeLeave);
   g.addEventListener('click', () => onNodeClick(v));
@@ -429,8 +425,8 @@ function renderScene(model) {
       v.cur = first
         ? { ...m.target }
         : anchor
-          ? { ...m.target, x: anchor.x, y: anchor.y, w: m.target.w * 0.6, op: 0, probOp: 0 }
-          : { ...m.target, x: m.target.x + (m.role === 'history' ? -40 : 40), op: 0, probOp: 0 };
+          ? { ...m.target, x: anchor.x, y: anchor.y, w: m.target.w * 0.6, op: 0 }
+          : { ...m.target, x: m.target.x + (m.role === 'history' ? -40 : 40), op: 0 };
       v.entering = !first;
       scene.nodes.set(m.key, v);
     } else {
@@ -442,7 +438,6 @@ function renderScene(model) {
     v.to = m.target;
     v.g.setAttribute('class', `node ${m.role}`);
     v.label.textContent = m.label;
-    v.prob.textContent = m.prob || '';
     v.rect.style.fill = m.style.fill;
     v.rect.style.fillOpacity = m.style.fillOp;
     v.rect.style.stroke = m.style.stroke;
@@ -498,7 +493,10 @@ function fitCamera(model) {
     minX = Math.min(minX, t.x - t.w / 2); maxX = Math.max(maxX, t.x + t.w / 2);
     minY = Math.min(minY, t.y - t.h / 2); maxY = Math.max(maxY, t.y + t.h / 2);
   }
-  const { width: W, height: H } = svg.getBoundingClientRect();
+  const r = svg.getBoundingClientRect();
+  // Fall back to the window size if the SVG has not been laid out yet.
+  const W = r.width > 50 ? r.width : window.innerWidth;
+  const H = r.height > 50 ? r.height : Math.max(300, window.innerHeight - 260);
   const padX = 40, padTop = 60, padBottom = 20;
   const s = Math.min(1.25, (W - 2 * padX) / (maxX - minX || 1), (H - padTop - padBottom) / (maxY - minY || 1));
   return {
@@ -519,7 +517,7 @@ function frame(now) {
 
   for (const v of scene.nodes.values()) {
     const c = lerpState(v.from, v.to, e);
-    if (v.entering) { c.op = lerp(v.from.op, v.to.op, eIn); c.probOp = lerp(v.from.probOp, v.to.probOp, eIn); }
+    if (v.entering) c.op = lerp(v.from.op, v.to.op, eIn);
     if (v.exiting) c.op = lerp(v.from.op, 0, eOut);
     v.cur = c;
     v.outer.setAttribute('transform', `translate(${c.x},${c.y})`);
@@ -530,9 +528,6 @@ function frame(now) {
     v.rect.setAttribute('height', c.h);
     v.rect.setAttribute('rx', c.h / 2);
     v.label.setAttribute('font-size', c.font);
-    v.label.setAttribute('x', c.labelDx);
-    v.prob.setAttribute('x', c.w / 2 - 12);
-    v.prob.setAttribute('opacity', c.probOp.toFixed(3));
   }
 
   for (const l of scene.links.values()) {
@@ -967,11 +962,8 @@ document.getElementById('btn-reset').addEventListener('click', reset);
 ui.liveSound.addEventListener('change', () => ui.liveSound.blur());
 ui.previewSound.addEventListener('change', () => ui.previewSound.blur());
 
-let resizeTimer;
-window.addEventListener('resize', () => {
-  clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(refit, 150);
-});
+// Re-fit the camera whenever the drawing area changes size (window resize, late layout, …).
+new ResizeObserver(() => refit()).observe(svg);
 
 function start(data) {
   loadDictionary(data);
