@@ -276,7 +276,7 @@ const BASE_FONT = 30;
 const BASE_STEP = 170;          // distance from the current chord to the first ring
 const FAN_HALF = 1.75;          // half-width of the fan (rad) around "up": ≈ 100°
 const HIST_FONT = 16;
-const HIST_SHOWN = 6;
+const HIST_SHOWN = 3;
 const HIST_STEP = 22;           // free space between history pills
 const HIST_TURN = 0.45;         // how much of each original turn the history trail keeps
 const DURATION = 850;
@@ -387,7 +387,7 @@ function buildModel(root, hist, turns = []) {
       key, role: 'history', canon: hist[t.i], label: t.label, histIndex: t.i, angle: t.heading,
       parentKey: j > 0 ? hist.slice(0, t.i).join(SEP) : null,
       style: { fill: '#1b2330', fillOp: 1, stroke: '#4a5a72', text: '#aab6c6' },
-      target: { x: t.x, y: t.y, w: t.w, h: t.h, font: HIST_FONT, op: Math.max(0.35, 1 - age * 0.12) },
+      target: { x: t.x, y: t.y, w: t.w, h: t.h, font: HIST_FONT, op: Math.max(0.3, 1 - age * 0.22) },
     });
     const next = hist.slice(0, t.i + 2).join(SEP);
     links.push({ key: next, parentKey: key, color: '#4a5a72', target: { op: 0.8, sw: 3 } });
