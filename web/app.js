@@ -573,7 +573,6 @@ function onNodeEnter(v) {
   svg.querySelectorAll('[data-key]').forEach((e) => e.classList.toggle('on', isRelated(e.dataset.key)));
   const c = infoOf(m.canon).chord;
   if (!c) return;
-  piano.preview(voicing(c), m.role === 'future' ? m.color : '#8b98a9');
   clearTimeout(hoverTimer);
   if (ui.previewSound.checked) hoverTimer = setTimeout(() => synth.chord(voicing(c), 0.9), 350);
 }
@@ -583,7 +582,6 @@ function onNodeLeave() {
 }
 function unfocus() {
   svg.classList.remove('focus');
-  piano.preview([]);
 }
 function onNodeClick(v) {
   const m = v.model;
@@ -782,50 +780,6 @@ const synth = (() => {
 })();
 
 /* ======================================================================
- * On-screen piano
- * ==================================================================== */
-
-const piano = (() => {
-  const LOW = 36, HIGH = 96;
-  const root = document.getElementById('piano');
-  const keys = new Map();
-  const isBlack = (n) => [1, 3, 6, 8, 10].includes(n % 12);
-  const whites = [];
-  for (let n = LOW; n <= HIGH; n++) if (!isBlack(n)) whites.push(n);
-  const ww = 100 / whites.length;
-  let wi = 0;
-  for (let n = LOW; n <= HIGH; n++) {
-    const k = document.createElement('div');
-    if (isBlack(n)) {
-      k.className = 'key black';
-      k.style.left = `${wi * ww - ww * 0.32}%`;
-      k.style.width = `${ww * 0.64}%`;
-    } else {
-      k.className = 'key white';
-      k.style.left = `${wi * ww}%`;
-      k.style.width = `${ww}%`;
-      if (n % 12 === 0) k.innerHTML = `<span class="kname">C${n / 12 - 1}</span>`;
-      wi++;
-    }
-    k.addEventListener('pointerdown', (e) => { e.preventDefault(); input.noteOn(n, 0.8); k.setPointerCapture(e.pointerId); });
-    k.addEventListener('pointerup', () => input.noteOff(n));
-    k.addEventListener('pointercancel', () => input.noteOff(n));
-    keys.set(n, k);
-    root.appendChild(k);
-  }
-  let previewed = [];
-  return {
-    held(n, on) { keys.get(n)?.classList.toggle('held', on); },
-    preview(notes, color) {
-      previewed.forEach((n) => keys.get(n)?.classList.remove('preview'));
-      previewed = notes.filter((n) => keys.has(n));
-      root.style.setProperty('--pv', color || '#7cc4ff');
-      previewed.forEach((n) => keys.get(n).classList.add('preview'));
-    },
-  };
-})();
-
-/* ======================================================================
  * Note input → chord commits
  * A "strike" collects notes pressed together (also rolled / staccato chords).
  * The chord is evaluated shortly after the last note-on; releasing notes
@@ -860,7 +814,6 @@ const input = (() => {
       lastOn = now;
       held.add(n);
       strike.add(n);
-      piano.held(n, true);
       if (ui.liveSound.checked) synth.noteOn(n, vel);
       followToken++; // cancel any running path playback
       clearTimeout(timer);
@@ -868,7 +821,6 @@ const input = (() => {
     },
     noteOff(n) {
       held.delete(n);
-      piano.held(n, false);
       synth.noteOff(n);
     },
   };
@@ -914,30 +866,13 @@ function setStatus(text, on) {
 }
 
 /* ======================================================================
- * Computer keyboard
+ * Keyboard shortcuts
  * ==================================================================== */
-
-const KEYMAP = { a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12, o: 13, l: 14, p: 15, ';': 16 };
-let octave = 60;
-const qwertyDown = new Map();
 
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
-  const k = e.key.toLowerCase();
-  if (k === 'backspace') { e.preventDefault(); undo(); return; }
-  if (k === 'escape') { reset(); return; }
-  if (e.repeat) return;
-  if (k === 'z') { octave = Math.max(36, octave - 12); return; }
-  if (k === 'x') { octave = Math.min(84, octave + 12); return; }
-  if (k in KEYMAP && !qwertyDown.has(k)) {
-    const n = octave + KEYMAP[k];
-    qwertyDown.set(k, n);
-    input.noteOn(n, 0.8);
-  }
-});
-window.addEventListener('keyup', (e) => {
-  const k = e.key.toLowerCase();
-  if (qwertyDown.has(k)) { input.noteOff(qwertyDown.get(k)); qwertyDown.delete(k); }
+  if (e.key === 'Backspace') { e.preventDefault(); undo(); }
+  else if (e.key === 'Escape') reset();
 });
 
 /* ======================================================================
@@ -957,8 +892,6 @@ function reset() {
   update();
 }
 
-document.getElementById('btn-undo').addEventListener('click', undo);
-document.getElementById('btn-reset').addEventListener('click', reset);
 ui.liveSound.addEventListener('change', () => ui.liveSound.blur());
 ui.previewSound.addEventListener('change', () => ui.previewSound.blur());
 

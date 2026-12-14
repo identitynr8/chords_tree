@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Chord Compass</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎹</text></svg>">
-  <link rel="stylesheet" href="style.css?v=4">
-  <script type="module" src="app.js?v=4"></script>
+  <link rel="stylesheet" href="style.css?v=8">
+  <script type="module" src="app.js?v=8"></script>
 </head>
 <body>
   <header class="bar">
@@ -23,8 +23,6 @@
       <label class="toggle" title="Play chords when hovering or clicking tree nodes">
         <input type="checkbox" id="opt-preview-sound" checked> preview sound
       </label>
-      <button id="btn-undo" title="Undo last chord (Backspace)">↶ Undo</button>
-      <button id="btn-reset" title="Clear history (Esc)">Reset</button>
     </div>
   </header>
 
@@ -49,10 +47,9 @@
   </main>
 
   <footer>
-    <div id="piano" class="piano"></div>
     <div class="hint">
-      No MIDI keyboard? Use the computer keys <kbd>A</kbd>…<kbd>K</kbd> (white) &amp; <kbd>W</kbd><kbd>E</kbd><kbd>T</kbd><kbd>Y</kbd><kbd>U</kbd> (black),
-      <kbd>Z</kbd>/<kbd>X</kbd> octave, or click a chord in the tree to follow it.
+      Play chords on your MIDI keyboard, or click a chord in the tree to follow it.
+      <kbd>Backspace</kbd> undo, <kbd>Esc</kbd> reset.
     </div>
   </footer>
 </body>
