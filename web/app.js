@@ -273,6 +273,7 @@ const BRANCH_COLORS = ['#4f9dff', '#ff7a90', '#5fd38d', '#ffb547', '#b48cff', '#
 const UP = -Math.PI / 2;
 const SCALE_STEP = 0.74;
 const BASE_FONT = 30;
+const LEAF_BOOST = 1.35;        // leaf labels (no continuations) drawn this much larger than their ring
 const BASE_STEP = 170;          // distance from the current chord to the first ring
 const FAN_HALF = 1.75;          // half-width of the fan (rad) around "up": ≈ 100°
 const HIST_FONT = 16;
@@ -331,7 +332,8 @@ function layoutFuture(root, rootKey) {
     const s = scaleAt(depth);
     Object.assign(n, { depth, key, color, scale: s });
     n.label = prettyOf(n.canon);
-    n.font = BASE_FONT * s;
+    n.fontK = depth && !n.kids.length ? LEAF_BOOST : 1;
+    n.font = BASE_FONT * s * n.fontK;
     n.width = textWidth(n.label, n.font) + 24 * s;
     n.height = n.font * 1.75;
     n.r = depth ? ringRadius(depth) * (0.9 + 0.2 * hash01(key)) : 0;
@@ -397,6 +399,7 @@ function buildModel(root, hist, turns = []) {
     const sibSum = n.kids.reduce((s, k) => s + k.w, 0) || 1;
     nodes.push({
       key: n.key, parentKey, path, canon: n.canon, label: n.label, color: n.color, angle: n.angle,
+      fontK: n.fontK,
       role: n.depth === 0 ? 'current' : 'future',
       style: n.depth === 0
         ? { fill: '#1d3550', fillOp: 1, stroke: '#7cc4ff', text: '#ffffff' }
@@ -471,7 +474,7 @@ function renormalize(model) {
   if (!v || !v.cur || !v.model) return;
   const role = v.model.role;
   const px = v.cur.x, py = v.cur.y;
-  const sc = role === 'future' ? v.cur.font / BASE_FONT : 1;
+  const sc = role === 'future' ? v.cur.font / (BASE_FONT * (v.model.fontK ?? 1)) : 1;
   const d = role === 'current' ? 0 : wrapAngle(UP - (v.model.angle ?? UP));
   if (px === 0 && py === 0 && sc === 1 && d === 0) return;
   const cs = Math.cos(d), sn = Math.sin(d);
