@@ -237,13 +237,13 @@ function insertPath(root, path, w) {
   }
 }
 
-const CAP_SETS = [[8, 3, 2, 1], [7, 3, 2, 1], [6, 3, 2, 1], [6, 2, 2, 1], [5, 2, 2, 1], [5, 2, 1, 1], [5, 2, 1, 0]];
-const MAX_LEAVES = 30;
+const CAP_SETS = [[14, 5, 2, 1], [12, 5, 2, 1], [12, 4, 2, 1], [10, 4, 2, 1], [10, 4, 1, 1], [9, 3, 2, 1], [8, 3, 1, 1], [8, 3, 1, 0]];
+const MAX_LEAVES = 50;
 
 function prune(node, depth, caps) {
   const kids = [...node.children.values()].sort((a, b) => b.w - a.w);
   const top = kids[0]?.w || 0;
-  const thr = depth === 0 ? 0.04 : 0.15;
+  const thr = depth === 0 ? 0.02 : 0.08;
   node.kids = kids.filter((k, i) => i < (caps[depth] ?? 0) && k.w >= top * thr);
   node.kids.forEach((k) => prune(k, depth + 1, caps));
 }
@@ -275,7 +275,7 @@ const SCALE_STEP = 0.74;
 const BASE_FONT = 30;
 const LEAF_BOOST = 1.35;        // leaf labels (no continuations) drawn this much larger than their ring
 const BASE_STEP = 170;          // distance from the current chord to the first ring
-const FAN_HALF = 1.75;          // half-width of the fan (rad) around "up": ≈ 100°
+const FAN_HALF = 2.15;          // half-width of the fan (rad) around "up": ≈ 123°
 const HIST_FONT = 16;
 const HIST_SHOWN = 3;
 const HIST_STEP = 22;           // free space between history pills
@@ -392,7 +392,7 @@ function buildModel(root, hist, turns = []) {
       target: { x: t.x, y: t.y, w: t.w, h: t.h, font: HIST_FONT, op: Math.max(0.3, 1 - age * 0.22) },
     });
     const next = hist.slice(0, t.i + 2).join(SEP);
-    links.push({ key: next, parentKey: key, color: '#4a5a72', target: { op: 0.8, sw: 3 } });
+    links.push({ key: next, parentKey: key, color: '#4a5a72', target: { op: 0.8, sw: 1.8 } });
   });
 
   (function walk(n, parentKey, path) {
@@ -410,7 +410,7 @@ function buildModel(root, hist, turns = []) {
       k.share = k.w / sibSum; // share among siblings → same look at any depth
       const s = Math.sqrt(k.share);
       links.push({ key: k.key, parentKey: n.key, color: k.color,
-        target: { op: 0.35 + 0.55 * s, sw: n.scale * (1.5 + 11 * s) } });
+        target: { op: 0.35 + 0.55 * s, sw: n.scale * (0.8 + 4.5 * s) } });
       walk(k, n.key, [...path, k.canon]);
     }
   })(root, hist.length > 1 ? hist.slice(0, -1).join(SEP) : null, []);
